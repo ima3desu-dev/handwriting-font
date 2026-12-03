@@ -1,0 +1,1353 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>手書きフォントメーカー</title>
+<script src="https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js"></script>
+<style>
+  :root {
+    --bg: #f6f3ee; --panel: #fffdf9; --ink: #2b2723; --sub: #7a7168;
+    --line: #e2dbd1; --accent: #c2553a; --accent-soft: #f3ddd5; --done: #3f7d58;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif;
+    background: var(--bg); color: var(--ink); }
+  header { padding: 18px 24px 10px; display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 22px; letter-spacing: .04em; }
+  header p { margin: 0; color: var(--sub); font-size: 13px; }
+  main { display: grid; grid-template-columns: minmax(320px, 520px) 1fr; gap: 20px; padding: 0 24px 24px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  h2 { font-size: 14px; margin: 0 0 10px; color: var(--sub); font-weight: 600; letter-spacing: .05em; }
+  button, select, input[type=text] { font: inherit; font-size: 14px; }
+  button { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 7px 12px; cursor: pointer; color: var(--ink); }
+  button:hover { border-color: var(--sub); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.primary:hover { filter: brightness(1.07); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #current { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  #curChar { font-size: 30px; font-weight: 600; min-width: 1.5em; }
+  #curInfo { color: var(--sub); font-size: 12px; }
+  #padWrap { position: relative; width: 100%; aspect-ratio: 1; border-radius: 10px; overflow: hidden;
+    border: 1px solid var(--line); background: #fff; touch-action: none; }
+  #pad { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+  .controls { margin-top: 12px; display: grid; gap: 10px; }
+  .tools button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  body:not(.mode-dot) .dotOnly, body.mode-dot .lineOnly, body.mode-dot #contrastRow, body:not(.mode-dot) #bucketBtn { display: none !important; }
+  label.slider { display: grid; grid-template-columns: 90px 1fr 44px; align-items: center; gap: 8px; font-size: 13px; color: var(--sub); }
+  .tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 10px; }
+  .tabs button { border-radius: 999px; padding: 5px 12px; font-size: 13px; }
+  .tabs button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 6px; max-height: 330px; overflow: auto; padding: 2px; }
+  .cell { aspect-ratio: 1; border: 1px solid var(--line); border-radius: 6px; background: #fff; position: relative;
+    display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 18px; color: #c9c0b5; padding: 0; }
+  .cell canvas { width: 100%; height: 100%; }
+  .cell.done { border-color: #b8d3c2; }
+  .cell.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .cell .lbl { position: absolute; top: 1px; left: 3px; font-size: 9px; color: var(--sub); }
+  #progress { font-size: 12px; color: var(--sub); margin: 8px 0 0; }
+  textarea { width: 100%; min-height: 140px; font-size: 48px; line-height: 1.4; border: 1px solid var(--line); border-radius: 8px; padding: 10px; resize: vertical; background: #fff; color: #111; }
+  .stack { display: grid; gap: 16px; align-content: start; }
+  .hint { font-size: 12px; color: var(--sub); line-height: 1.7; margin: 6px 0 0; }
+  kbd { background: #eee8df; border-radius: 4px; padding: 0 5px; font-size: 11px; }
+  #status, #sheetStatus { font-size: 12px; color: var(--done); min-height: 1em; }
+
+  dialog { border: 1px solid var(--line); border-radius: 14px; padding: 20px; max-width: min(760px, 94vw); width: 100%;
+    background: var(--panel); color: var(--ink); box-shadow: 0 20px 60px rgba(0,0,0,.18); }
+  dialog::backdrop { background: rgba(40,30,20,.35); }
+  dialog h3 { margin: 0 0 12px; font-size: 17px; }
+  .setList { display: grid; gap: 6px; margin: 8px 0 14px; }
+  .setList label { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+  .setList small { color: var(--sub); }
+  .imp { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; background: #fff; }
+  .imp .head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; font-size: 14px; }
+  .imp .err { color: var(--accent); font-size: 13px; }
+  .impGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 5px; }
+  .impCell { position: relative; aspect-ratio: 1; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #fff; }
+  .impCell canvas { width: 100%; height: 100%; display: block; }
+  .impCell span { position: absolute; top: 1px; left: 3px; font-size: 9px; color: var(--sub); }
+  .impCell.over { border-color: #e0b49f; }
+  .impCell.empty { background: #f4f1ec; }
+  #importBody { max-height: 60vh; overflow: auto; }
+
+  #printArea { display: none; }
+  @media print {
+    @page { size: A4; margin: 0; }
+    body { background: #fff; }
+    body > *:not(#printArea) { display: none !important; }
+    #printArea { display: block; }
+    #printArea img { width: 210mm; height: 296mm; display: block; page-break-after: always; break-after: page; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>手書きフォントメーカー</h1>
+  <p>画面に書くか、専用用紙に書いて取り込んで、自分の字のフォント（.otf）を作ります。書いた内容はこのブラウザに自動保存されます。</p>
+</header>
+<main>
+  <section class="panel">
+    <div id="current">
+      <div class="row"><span id="curChar">あ</span><span id="curInfo"></span></div>
+      <div class="row">
+        <button id="prevBtn" title="前の文字 (←)">◀</button>
+        <button id="nextBtn" title="次の文字 (→ / Enter)">▶</button>
+      </div>
+    </div>
+    <div id="padWrap"><canvas id="pad"></canvas></div>
+    <div class="controls">
+      <div class="row tools" id="tools">
+        <button data-tool="pen" title="かく (P)">✏️ かく</button>
+        <button data-tool="eraser" title="消しゴム (E)">🧽 消しゴム</button>
+        <button data-tool="bucket" title="塗りつぶし (G)" id="bucketBtn">🪣 塗りつぶし</button>
+      </div>
+      <div class="row">
+        <button id="undoBtn">↶ 戻す</button>
+        <button id="clearBtn">全部消す</button>
+        <label class="row" style="font-size:13px;color:var(--sub)"><input type="checkbox" id="guideChk" checked> お手本を表示</label>
+      </div>
+      <label class="slider">ペン <select id="brushSel" style="padding:4px 6px;border:1px solid var(--line);border-radius:6px"><option value="round">丸ペン</option><option value="fude">筆</option><option value="dot">ドット</option></select><span></span></label>
+      <label class="slider" id="contrastRow">筆の強弱 <input type="range" id="contrast" min="0" max="100" value="60"><span id="contrastVal">60</span></label>
+      <label class="slider lineOnly">線の太さ <input type="range" id="weight" min="20" max="120" value="55"><span id="weightVal">55</span></label>
+      <label class="slider lineOnly">なめらかさ <input type="range" id="smooth" min="0" max="6" value="2"><span id="smoothVal">2</span></label>
+      <label class="slider dotOnly" title="まだ何もかいていない字に使われます">マスの数 <input type="range" id="dotGrid" min="5" max="32" value="16"><span id="dotGridVal">16</span></label>
+      <label class="slider dotOnly">ドットの形 <select id="dotShape" style="padding:4px 6px;border:1px solid var(--line);border-radius:6px"><option value="square">四角</option><option value="round">丸</option></select><span></span></label>
+      <label class="slider" title="専用用紙から取り込んだ字の太さ">用紙の字の太さ <input type="range" id="inkBold" min="-2" max="10" value="3"><span id="inkBoldVal">3</span></label>
+      <p class="hint">
+        <kbd>Ctrl</kbd>+<kbd>Z</kbd> 戻す ／ <kbd>P</kbd> かく ／ <kbd>E</kbd> 消しゴム ／ <kbd>G</kbd> 塗りつぶし ／ 右クリックでも消せます ／ <kbd>→</kbd> か <kbd>Enter</kbd> で次の文字 ／ <kbd>←</kbd> 前の文字<br>
+        ペンタブレットやスマホの指でも書けます。灰色の線がベースライン（英字の下の線）です。<br>
+        「線の太さ」は画面で書いた字、「用紙の字の太さ」は専用用紙から取り込んだ字に効きます。<br>
+        筆：ペンタブレットなら筆圧で、マウスや指なら書く速さで太さが変わります。ゆっくり書くと太く、最後にすっと払うと「はらい」、止めると「とめ」になります。用紙で筆風にしたいときは、筆ペンで書いて取り込んでください。<br>
+        ドット：マス目をクリックやドラッグで塗ります。「マスの数」は、まだ何もかいていない字に使われます（少ないほど粗いドット）。
+      </p>
+    </div>
+  </section>
+
+  <div class="stack">
+    <section class="panel">
+      <h2>専用用紙で書く</h2>
+      <div class="row">
+        <button id="sheetBtn">用紙を印刷する</button>
+        <button id="scanBtn" class="primary">書いた用紙を取り込む</button>
+        <input type="file" id="scanFile" accept="image/*" multiple hidden>
+      </div>
+      <p class="hint">用紙を印刷 → 黒いペンで枠の中に書く → スマホで真上から撮るかスキャンして取り込みます。四すみの黒い四角が全部写るようにしてください。何枚でもまとめて選べます。</p>
+      <p id="sheetStatus"></p>
+    </section>
+
+    <section class="panel">
+      <h2>文字を選ぶ</h2>
+      <div class="tabs" id="tabs"></div>
+      <div class="row" id="customRow" style="margin-bottom:10px; display:none">
+        <input type="text" id="customInput" placeholder="追加したい文字（例：漢字や名前）" style="flex:1; padding:7px 10px; border:1px solid var(--line); border-radius:8px">
+        <button id="customAdd">追加</button>
+      </div>
+      <div id="grid"></div>
+      <p id="progress"></p>
+    </section>
+
+    <section class="panel">
+      <h2>プレビュー（書いた文字がフォントになります）</h2>
+      <textarea id="preview">あいうえお かきくけこ
+Hello, World! 123</textarea>
+      <label class="slider" style="margin-top:6px">文字の大きさ <input type="range" id="previewSize" min="16" max="120" value="48"><span id="previewSizeVal">48</span></label>
+      <div class="row" style="margin-top:10px">
+        <input type="text" id="fontName" value="MyHandwriting" style="padding:7px 10px; border:1px solid var(--line); border-radius:8px; width:200px" title="フォント名（英数字）">
+        <button id="previewBtn">プレビュー更新</button>
+        <button id="downloadBtn" class="primary">フォント(.otf)をダウンロード</button>
+      </div>
+      <p id="status"></p>
+      <p class="hint">ダウンロードした .otf を右クリック →「インストール」で、Word やメモ帳などで使えます。まだ書いていない文字は他のフォントで表示されます。</p>
+    </section>
+
+    <section class="panel">
+      <h2>保存データ</h2>
+      <div class="row">
+        <button id="exportBtn">書いたデータを保存 (.json)</button>
+        <button id="importBtn">データを読み込む</button>
+        <input type="file" id="importFile" accept=".json,application/json" hidden>
+        <button id="resetBtn">全部消す</button>
+      </div>
+      <p class="hint">別のパソコンで続きを書くときや、バックアップに使えます。</p>
+    </section>
+  </div>
+</main>
+
+<dialog id="sheetDlg">
+  <h3>専用用紙を印刷する</h3>
+  <div>印刷したい文字のグループを選んでください（A4・1枚に48文字）。</div>
+  <div class="setList" id="setList"></div>
+  <div class="row">
+    <button id="printBtn" class="primary">印刷する</button>
+    <button id="pngBtn">画像(PNG)で保存</button>
+    <button id="sheetClose">閉じる</button>
+  </div>
+  <p class="hint">印刷の設定は「A4・倍率100%（実際のサイズ）・余白なし」がおすすめです。プリンターがない場合は「PDFに保存」してコンビニで印刷できます。<br>
+  「追加文字」の用紙は、印刷したあとに追加文字を変えると取り込めなくなります。</p>
+</dialog>
+
+<dialog id="importDlg">
+  <h3>用紙の取り込み</h3>
+  <div id="importBody"></div>
+  <div class="row" style="margin-top:12px">
+    <button id="importApply" class="primary">取り込む</button>
+    <button id="importCancel">キャンセル</button>
+  </div>
+  <p class="hint">オレンジの枠の文字は、すでに書いた字を上書きします。うまく読めなかったときは、明るい場所で影が入らないように撮り直してください。</p>
+</dialog>
+
+<div id="printArea"></div>
+
+<script>
+(() => {
+  // ---------- 定数・文字セット ----------
+  const UPM = 1000, ASC = 880, DESC = -120;
+  const range = (a, b) => { let s = ''; for (let c = a; c <= b; c++) s += String.fromCodePoint(c); return s; };
+  const SETS = {
+    'ひらがな': range(0x3041, 0x3093),
+    'カタカナ': range(0x30A1, 0x30F4) + 'ー',
+    '英字': range(0x41, 0x5A) + range(0x61, 0x7A),
+    '数字・記号': range(0x30, 0x39) + '!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~',
+    '和文記号': '、。「」『』（）！？・…〜ー※【】♪',
+    '追加文字': ''
+  };
+  const SET_NAMES = Object.keys(SETS);
+  const STORE_KEY = 'hwfont-v1';
+  const DEFAULTS = () => ({ glyphs: {}, outlines: {}, bitmaps: {}, custom: '', weight: 75, smooth: 2, brush: 'round', contrast: 60, pixels: {}, dotGrid: 16, dotShape: 'square', inkBold: 3, previewSize: 48, fontName: 'MyHandwriting' });
+
+  // ---------- 状態 ----------
+  let state = DEFAULTS();
+  try { Object.assign(state, JSON.parse(localStorage.getItem(STORE_KEY) || '{}')); } catch (e) {}
+  state = Object.assign(DEFAULTS(), state);
+  if (!state.v2) { if (state.weight === 55) state.weight = 75; state.v2 = 1; } // 以前の細い初期値を太くする
+  SETS['追加文字'] = state.custom || '';
+  let tab = 'ひらがな';
+  let current = 'あ';
+  let drawing = null;
+
+  const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { setStatus('保存できませんでした（容量オーバーの可能性）', true); } };
+  const $ = id => document.getElementById(id);
+  const isAscii = ch => ch.codePointAt(0) < 0x80;
+  const hasGlyph = ch => !!(state.glyphs[ch] || state.outlines[ch] || state.pixels[ch]);
+  const allChars = () => [...new Set([...Object.keys(state.glyphs), ...Object.keys(state.outlines), ...Object.keys(state.pixels)])];
+
+  // ---------- ドット ----------
+  // state.pixels[ch] = { g: マスの数, d: '0101…'（左上から横に並べた g*g 文字）}
+  function getPix(ch) {
+    const p = state.pixels[ch];
+    if (!p) return { g: state.dotGrid, a: new Uint8Array(state.dotGrid * state.dotGrid) };
+    const a = new Uint8Array(p.g * p.g);
+    for (let i = 0; i < a.length; i++) a[i] = p.d.charCodeAt(i) === 49 ? 1 : 0;
+    return { g: p.g, a };
+  }
+  function setPix(ch, g, a) {
+    if (!a.some(v => v)) delete state.pixels[ch];
+    else state.pixels[ch] = { g, d: Array.from(a).join('') };
+  }
+  function drawPixels(c, ch, s, color) {
+    const p = state.pixels[ch]; if (!p) return;
+    const cell = s / p.g; c.fillStyle = color;
+    c.beginPath();
+    for (let i = 0; i < p.d.length; i++) {
+      if (p.d.charCodeAt(i) !== 49) continue;
+      const x = (i % p.g) * cell, y = Math.floor(i / p.g) * cell;
+      if (state.dotShape === 'round') { c.moveTo(x + cell * 0.95, y + cell / 2); c.arc(x + cell / 2, y + cell / 2, cell * 0.45, 0, Math.PI * 2); }
+      else c.rect(x - 0.25, y - 0.25, cell + 0.5, cell + 0.5);
+    }
+    c.fill();
+  }
+
+  // ---------- 描画 ----------
+  const pad = $('pad'), ctx = pad.getContext('2d');
+  let size = 0;
+  function resizePad() {
+    const r = pad.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    size = r.width;
+    pad.width = Math.round(r.width * dpr); pad.height = Math.round(r.height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    renderPad();
+  }
+  const toEm = (x, y) => [Math.round(x / size * UPM), Math.round(ASC - y / size * UPM)];
+  const toPx = (ex, ey) => [ex / UPM * size, (ASC - ey) / UPM * size];
+
+  function drawStrokes(c, strokes, s, color, live) {
+    if (state.brush === 'fude') {
+      c.fillStyle = color; c.beginPath();
+      const P = (x, y) => [x / UPM * s, (ASC - y) / UPM * s];
+      for (const st of strokes) {
+        const { circles, quads } = brushShapes(st, live);
+        for (const q of quads) { q.forEach((p, i) => { const [x, y] = P(p[0], p[1]); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.closePath(); }
+        for (const [cx, cy, r] of circles) { const [x, y] = P(cx, cy); c.moveTo(x + r / UPM * s, y); c.arc(x, y, r / UPM * s, 0, Math.PI * 2, false); c.closePath(); }
+      }
+      c.fill('nonzero');
+      return;
+    }
+    c.strokeStyle = color; c.fillStyle = color;
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    c.lineWidth = state.weight / UPM * s;
+    for (const st of strokes) {
+      const pts = smoothPts(st, state.smooth);
+      const P = p => [p[0] / UPM * s, (ASC - p[1]) / UPM * s];
+      if (pts.length === 1) {
+        const [x, y] = P(pts[0]);
+        c.beginPath(); c.arc(x, y, c.lineWidth / 2, 0, Math.PI * 2); c.fill(); continue;
+      }
+      c.beginPath();
+      pts.forEach((p, i) => { const [x, y] = P(p); i ? c.lineTo(x, y) : c.moveTo(x, y); });
+      c.stroke();
+    }
+  }
+  function drawOutlines(c, contours, s, color) {
+    c.fillStyle = color; c.beginPath();
+    for (const ct of contours) {
+      ct.forEach((p, i) => { const x = p[0] / UPM * s, y = (ASC - p[1]) / UPM * s; i ? c.lineTo(x, y) : c.moveTo(x, y); });
+      c.closePath();
+    }
+    c.fill('nonzero');
+  }
+  function drawGlyph(c, ch, s, color) {
+    if (state.outlines[ch]) drawOutlines(c, state.outlines[ch], s, color);
+    if (state.glyphs[ch]) drawStrokes(c, state.glyphs[ch], s, color);
+    if (state.pixels[ch]) drawPixels(c, ch, s, color);
+  }
+
+  function renderPad() {
+    if (!size) return;
+    ctx.clearRect(0, 0, size, size);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#efe9e1';
+    ctx.setLineDash([4, 5]);
+    ctx.beginPath();
+    ctx.moveTo(size / 2, 0); ctx.lineTo(size / 2, size);
+    const midY = toPx(0, (ASC + DESC) / 2)[1];
+    ctx.moveTo(0, midY); ctx.lineTo(size, midY);
+    const m = size * 0.06; ctx.rect(m, m, size - 2 * m, size - 2 * m);
+    ctx.stroke(); ctx.setLineDash([]);
+    ctx.strokeStyle = '#cfc6ba';
+    const by = toPx(0, 0)[1];
+    ctx.beginPath(); ctx.moveTo(0, by); ctx.lineTo(size, by); ctx.stroke();
+    if ($('guideChk').checked) {
+      ctx.fillStyle = 'rgba(0,0,0,0.07)';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+      const fs = size * 0.82;
+      ctx.font = `${fs}px "Yu Gothic", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif`;
+      ctx.fillText(current, size / 2, by - (isAscii(current) ? 0 : fs * 0.04));
+    }
+    if (state.brush === 'dot') { // マス目
+      const g = state.pixels[current] ? state.pixels[current].g : state.dotGrid, cell = size / g;
+      ctx.strokeStyle = '#ece6dd'; ctx.lineWidth = 1; ctx.beginPath();
+      for (let i = 1; i < g; i++) { ctx.moveTo(i * cell, 0); ctx.lineTo(i * cell, size); ctx.moveTo(0, i * cell); ctx.lineTo(size, i * cell); }
+      ctx.stroke();
+    }
+    drawGlyph(ctx, current, size, '#2b2723');
+    if (drawing) drawStrokes(ctx, [drawing], size, '#2b2723', true);
+    if (eraserAt && tool === 'eraser' && state.brush !== 'dot') {
+      ctx.strokeStyle = '#c2553a'; ctx.lineWidth = 1.5; ctx.beginPath();
+      ctx.arc(eraserAt[0], eraserAt[1], ERASER_R / UPM * size, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+
+  // 1点 = [x, y, 筆圧(0〜1), 書き始めからの時間ms]。マウスや指は筆圧 0.5 固定
+  let strokeStart = 0;
+  const penPressure = ev => ev.pointerType === 'pen' ? Math.round(ev.pressure * 100) / 100 : 0.5;
+  let activePointer = null;
+  let tool = 'pen';          // pen / eraser / bucket
+  let dotPaint = null;       // ドットを塗っている途中 { g, a, val, last }
+  let erasing = null;        // 消しゴムでこすっている途中
+  let eraserAt = null;       // 消しゴムの位置（画面px）
+  const ERASER_R = 45;       // 消しゴムの大きさ(em)
+
+  // ---- やり直し（戻す） ----
+  const undoStack = [];
+  function pushUndo(ch) {
+    undoStack.push({ ch, glyphs: JSON.stringify(state.glyphs[ch] ?? null), outlines: JSON.stringify(state.outlines[ch] ?? null),
+      bitmaps: state.bitmaps[ch] ?? null, pixels: JSON.stringify(state.pixels[ch] ?? null) });
+    if (undoStack.length > 300) undoStack.shift();
+  }
+  function restore(key, ch, v) { if (v == null || v === 'null') delete state[key][ch]; else state[key][ch] = typeof v === 'string' && key !== 'bitmaps' ? JSON.parse(v) : v; }
+
+  function setTool(t) {
+    if (t === 'bucket' && state.brush !== 'dot') t = 'pen';
+    tool = t;
+    document.querySelectorAll('#tools button').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
+    pad.style.cursor = t === 'eraser' ? 'cell' : t === 'bucket' ? 'pointer' : 'crosshair';
+    eraserAt = null; renderPad();
+  }
+  document.querySelectorAll('#tools button').forEach(b => b.onclick = () => setTool(b.dataset.tool));
+
+  const padPos = e => { const r = pad.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const cellAt = ([x, y], g) => [Math.min(g - 1, Math.max(0, Math.floor(x / size * g))), Math.min(g - 1, Math.max(0, Math.floor(y / size * g)))];
+
+  function paintLine(dp, from, to) { // マスを線でつなげて塗る（速く動かしても途切れない）
+    let [x0, y0] = from; const [x1, y1] = to;
+    const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+    let err = dx + dy;
+    for (;;) {
+      dp.a[y0 * dp.g + x0] = dp.val;
+      if (x0 === x1 && y0 === y1) break;
+      const e2 = 2 * err;
+      if (e2 >= dy) { err += dy; x0 += sx; }
+      if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+    state.pixels[current] = null; setPix(current, dp.g, dp.a);
+  }
+  function bucketFill(cell) {
+    const { g, a } = getPix(current);
+    const target = a[cell[1] * g + cell[0]], val = target ? 0 : 1;
+    const stack = [cell[1] * g + cell[0]];
+    while (stack.length) {
+      const i = stack.pop();
+      if (a[i] !== target) continue;
+      a[i] = val;
+      const x = i % g, y = (i / g) | 0;
+      if (x > 0) stack.push(i - 1); if (x < g - 1) stack.push(i + 1);
+      if (y > 0) stack.push(i - g); if (y < g - 1) stack.push(i + g);
+    }
+    setPix(current, g, a);
+  }
+  function eraseAt(px) { // 線とドットを消す（取り込んだ字には効かない）
+    const [ex, ey] = toEm(px[0], px[1]);
+    const g = state.glyphs[current];
+    if (g) {
+      const lim = ERASER_R + state.weight / 2;
+      const segDist = (a, b) => { // 点と線分の距離
+        const vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy;
+        const t = L2 ? Math.max(0, Math.min(1, ((ex - a[0]) * vx + (ey - a[1]) * vy) / L2)) : 0;
+        return Math.hypot(a[0] + vx * t - ex, a[1] + vy * t - ey);
+      };
+      const hit = st => st.length === 1 ? segDist(st[0], st[0]) < lim : st.some((p, i) => i && segDist(st[i - 1], p) < lim);
+      const keep = g.filter(st => !hit(st));
+      if (keep.length !== g.length) { if (keep.length) state.glyphs[current] = keep; else delete state.glyphs[current]; }
+    }
+    if (state.pixels[current]) {
+      const { g: n, a } = getPix(current), cs = UPM / n;
+      for (let i = 0; i < a.length; i++) {
+        if (!a[i]) continue;
+        const cx = (i % n + 0.5) * cs, cy = ASC - (Math.floor(i / n) + 0.5) * cs;
+        if (Math.hypot(cx - ex, cy - ey) < ERASER_R + cs * 0.5) a[i] = 0;
+      }
+      setPix(current, n, a);
+    }
+  }
+
+  pad.addEventListener('contextmenu', e => e.preventDefault());
+  pad.addEventListener('pointerdown', e => {
+    if (drawing || dotPaint || erasing) return; // 2本目の指などは無視
+    activePointer = e.pointerId;
+    try { pad.setPointerCapture(e.pointerId); } catch (err) {}
+    const r = pad.getBoundingClientRect();
+    if (Math.abs(r.width - size) > 0.5) resizePad();
+    const pos = padPos(e), rightBtn = e.button === 2 || e.button === 5;
+    if (state.brush === 'dot') {
+      const { g, a } = getPix(current), cell = cellAt(pos, g);
+      pushUndo(current);
+      if (tool === 'bucket' && !rightBtn) { bucketFill(cell); activePointer = null; changed(); return; }
+      const val = (tool === 'eraser' || rightBtn) ? 0 : 1;
+      dotPaint = { g, a, val, last: cell };
+      paintLine(dotPaint, cell, cell); renderPad();
+      return;
+    }
+    if (tool === 'eraser' || rightBtn) {
+      pushUndo(current); erasing = true; eraserAt = pos; eraseAt(pos); renderPad(); return;
+    }
+    strokeStart = e.timeStamp;
+    drawing = [[...toEm(pos[0], pos[1]), penPressure(e), 0]];
+    renderPad();
+  });
+  pad.addEventListener('pointerleave', () => { if (!erasing && eraserAt) { eraserAt = null; renderPad(); } });
+  pad.addEventListener('pointermove', e => {
+    if (activePointer !== null && e.pointerId !== activePointer) return;
+    const pos = padPos(e);
+    if (dotPaint) {
+      const cell = cellAt(pos, dotPaint.g);
+      if (cell[0] !== dotPaint.last[0] || cell[1] !== dotPaint.last[1]) { paintLine(dotPaint, dotPaint.last, cell); dotPaint.last = cell; renderPad(); }
+      return;
+    }
+    if (tool === 'eraser' && state.brush !== 'dot') {
+      eraserAt = pos;
+      if (erasing) eraseAt(pos);
+      renderPad(); return;
+    }
+    if (!drawing) return;
+    const r = pad.getBoundingClientRect();
+    let evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    if (!evs.length) evs = [e];
+    for (const ev of evs) {
+      const p = [...toEm(ev.clientX - r.left, ev.clientY - r.top), penPressure(ev), Math.round(ev.timeStamp - strokeStart)];
+      const last = drawing[drawing.length - 1];
+      if (Math.hypot(p[0] - last[0], p[1] - last[1]) >= 2) drawing.push(p);
+      else if (p[2] > last[2]) last[2] = p[2];
+    }
+    renderPad();
+  });
+  const changed = () => { save(); renderPad(); updateCell(current); updateProgress(); updateInfo(); schedulePreview(); };
+  const removeOutline = ch => { delete state.outlines[ch]; delete state.bitmaps[ch]; };
+  const endStroke = e => {
+    if (e && activePointer !== null && e.pointerId !== activePointer) return;
+    if (dotPaint || erasing) { dotPaint = null; erasing = null; activePointer = null; changed(); return; }
+    if (!drawing) return;
+    activePointer = null;
+    pushUndo(current);
+    // 止めた時間を記録（最後の点で止まっていたら「とめ」）
+    const last = drawing[drawing.length - 1];
+    if (e && drawing.length > 1) drawing.push([last[0], last[1], last[2], Math.round(e.timeStamp - strokeStart)]);
+    (state.glyphs[current] = state.glyphs[current] || []).push(drawing);
+    drawing = null;
+    changed();
+  };
+  pad.addEventListener('pointerup', endStroke);
+  pad.addEventListener('pointercancel', endStroke);
+
+  function undo() {
+    const u = undoStack.pop(); if (!u) return;
+    restore('glyphs', u.ch, u.glyphs); restore('outlines', u.ch, u.outlines);
+    restore('bitmaps', u.ch, u.bitmaps); restore('pixels', u.ch, u.pixels);
+    if (u.ch !== current) select(u.ch);
+    updateCell(u.ch); changed();
+  }
+  $('undoBtn').onclick = undo;
+  $('clearBtn').onclick = () => {
+    if (!hasGlyph(current)) return;
+    pushUndo(current);
+    delete state.glyphs[current]; delete state.pixels[current]; removeOutline(current); changed();
+  };
+  $('guideChk').onchange = renderPad;
+
+  const bindSlider = (id, key, after) => {
+    const el = $(id), out = $(id + 'Val');
+    el.value = state[key]; out.textContent = state[key];
+    el.oninput = () => { state[key] = +el.value; out.textContent = el.value; if (after) after(); save(); renderPad(); refreshGridThumbs(); schedulePreview(); };
+  };
+  bindSlider('weight', 'weight'); bindSlider('smooth', 'smooth'); bindSlider('contrast', 'contrast');
+  const brushSel = $('brushSel');
+  const syncBrushUI = () => {
+    $('contrastRow').style.display = state.brush === 'fude' ? '' : 'none';
+    document.body.classList.toggle('mode-dot', state.brush === 'dot');
+    setTool(tool);
+  };
+  brushSel.value = state.brush; syncBrushUI();
+  bindSlider('dotGrid', 'dotGrid');
+  $('dotShape').value = state.dotShape;
+  $('dotShape').onchange = () => { state.dotShape = $('dotShape').value; save(); renderPad(); refreshGridThumbs(); schedulePreview(); };
+  brushSel.onchange = () => { state.brush = brushSel.value; syncBrushUI(); save(); renderPad(); refreshGridThumbs(); schedulePreview(); };
+  bindSlider('inkBold', 'inkBold', () => scheduleRetrace());
+  bindSlider('previewSize', 'previewSize', () => { $('preview').style.fontSize = state.previewSize + 'px'; });
+  $('preview').style.fontSize = state.previewSize + 'px';
+
+  // 用紙から取り込んだ字を、今の「用紙の字の太さ」で作り直す
+  const scheduleRetrace = (() => { let t; return () => { clearTimeout(t); t = setTimeout(() => {
+    for (const [ch, rle] of Object.entries(state.bitmaps)) {
+      const ct = traceToContours(boldify(rleDecode(rle), CELL_N, state.inkBold), CELL_N);
+      if (ct) state.outlines[ch] = ct;
+    }
+    save(); renderPad(); refreshGridThumbs(); schedulePreview();
+  }, 120); }; })();
+
+  // ---------- 文字一覧 ----------
+  function buildTabs() {
+    const t = $('tabs'); t.innerHTML = '';
+    for (const name of SET_NAMES) {
+      const b = document.createElement('button');
+      b.textContent = name; if (name === tab) b.className = 'on';
+      b.onclick = () => { tab = name; buildTabs(); buildGrid(); };
+      t.appendChild(b);
+    }
+    $('customRow').style.display = tab === '追加文字' ? 'flex' : 'none';
+  }
+  const cellMap = new Map();
+  function buildGrid() {
+    const g = $('grid'); g.innerHTML = ''; cellMap.clear();
+    const chars = [...SETS[tab]];
+    if (!chars.length) { g.innerHTML = '<p class="hint" style="grid-column:1/-1">上の欄に書きたい文字（漢字など）を入れて「追加」を押してください。</p>'; }
+    for (const ch of chars) {
+      const b = document.createElement('button');
+      b.className = 'cell'; b.title = ch;
+      b.onclick = () => select(ch);
+      g.appendChild(b); cellMap.set(ch, b);
+      updateCell(ch);
+    }
+    markSel(); updateProgress();
+  }
+  function updateCell(ch) {
+    const b = cellMap.get(ch); if (!b) return;
+    b.innerHTML = '';
+    b.classList.toggle('done', hasGlyph(ch));
+    if (hasGlyph(ch)) {
+      const c = document.createElement('canvas'); c.width = c.height = 92;
+      drawGlyph(c.getContext('2d'), ch, 92, '#2b2723');
+      const l = document.createElement('span'); l.className = 'lbl'; l.textContent = ch;
+      b.append(c, l);
+    } else {
+      b.textContent = ch;
+    }
+  }
+  const refreshGridThumbs = (() => { let t; return () => { clearTimeout(t); t = setTimeout(() => cellMap.forEach((_, ch) => updateCell(ch)), 150); }; })();
+  function markSel() { cellMap.forEach((b, ch) => b.classList.toggle('sel', ch === current)); }
+  function updateProgress() {
+    const chars = [...SETS[tab]];
+    const n = chars.filter(hasGlyph).length;
+    $('progress').textContent = `このグループ: ${n} / ${chars.length} 文字　｜　全体で書いた文字: ${allChars().length} 文字`;
+  }
+  function updateInfo() {
+    $('curInfo').textContent = 'U+' + current.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')
+      + (state.outlines[current] ? '　用紙から取り込み' : '');
+  }
+  function select(ch) {
+    current = ch; drawing = null;
+    $('curChar').textContent = ch;
+    updateInfo(); markSel(); renderPad();
+    const b = cellMap.get(ch); if (b) b.scrollIntoView({ block: 'nearest' });
+  }
+  function step(d) {
+    const chars = [...SETS[tab]]; if (!chars.length) return;
+    let i = chars.indexOf(current);
+    i = i < 0 ? 0 : (i + d + chars.length) % chars.length;
+    select(chars[i]);
+  }
+  $('prevBtn').onclick = () => step(-1);
+  $('nextBtn').onclick = () => step(1);
+  $('customAdd').onclick = () => {
+    const add = [...$('customInput').value].filter(c => c.trim() && !SETS['追加文字'].includes(c));
+    if (!add.length) return;
+    SETS['追加文字'] = [...new Set([...SETS['追加文字'], ...add])].join('');
+    state.custom = SETS['追加文字']; save();
+    $('customInput').value = ''; buildGrid(); select(add[0]);
+  };
+  $('customInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('customAdd').click(); });
+
+  document.addEventListener('keydown', e => {
+    if (e.target.matches('input, textarea') || document.querySelector('dialog[open]')) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
+    else if (!e.ctrlKey && !e.metaKey && !e.altKey && ['p', 'e', 'g'].includes(e.key.toLowerCase()))
+      setTool({ p: 'pen', e: 'eraser', g: 'bucket' }[e.key.toLowerCase()]);
+    else if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); step(1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+  });
+
+  // ---------- 幾何ユーティリティ ----------
+  function smoothPts(pts, n) {
+    if (n <= 0 || pts.length < 3) return pts;
+    let out = pts;
+    for (let k = 0; k < n; k++) {
+      const next = [out[0]];
+      for (let i = 1; i < out.length - 1; i++)
+        next.push(out[i].map((v, k) => (out[i - 1][k] + 2 * v + out[i + 1][k]) / 4));
+      next.push(out[out.length - 1]);
+      out = next;
+    }
+    return out;
+  }
+  function simplify(pts, eps) {
+    if (pts.length < 3) return pts;
+    const [a, b] = [pts[0], pts[pts.length - 1]];
+    const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy);
+    let max = 0, idx = 0;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const d = L < 1e-9 ? Math.hypot(pts[i][0] - a[0], pts[i][1] - a[1])
+        : Math.abs(dy * pts[i][0] - dx * pts[i][1] + b[0] * a[1] - b[1] * a[0]) / L;
+      if (d > max) { max = d; idx = i; }
+    }
+    if (max <= eps) return [a, b];
+    return simplify(pts.slice(0, idx + 1), eps).slice(0, -1).concat(simplify(pts.slice(idx), eps));
+  }
+  function simplifyClosed(pts, eps) {
+    if (pts.length < 4) return pts;
+    let far = 0, fd = -1;
+    for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[0][0], pts[i][1] - pts[0][1]); if (d > fd) { fd = d; far = i; } }
+    const a = simplify(pts.slice(0, far + 1), eps), b = simplify(pts.slice(far).concat([pts[0]]), eps);
+    return a.slice(0, -1).concat(b.slice(0, -1));
+  }
+  function chaikinClosed(pts, n) {
+    let out = pts;
+    for (let k = 0; k < n; k++) {
+      const next = [];
+      for (let i = 0; i < out.length; i++) {
+        const p = out[i], q = out[(i + 1) % out.length];
+        next.push([0.75 * p[0] + 0.25 * q[0], 0.75 * p[1] + 0.25 * q[1]], [0.25 * p[0] + 0.75 * q[0], 0.25 * p[1] + 0.75 * q[1]]);
+      }
+      out = next;
+    }
+    return out;
+  }
+  const polyArea = pts => { let a = 0; for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
+
+  // ---------- 筆 ----------
+  // 線を等間隔の点に並べ直し、各点の半径を決める（円と、円どうしをつなぐ四角形の重ね合わせで形を作る）
+  function brushShapes(raw, live) {
+    let st = raw.map(p => [p[0], p[1], p[2] ?? 0.5, p[3] ?? -1]);
+    // ペンを離す直前に止まっていた時間
+    let dwell = 0;
+    if (st.length > 2) {
+      const a = st[st.length - 2], b = st[st.length - 1];
+      if (a[0] === b[0] && a[1] === b[1]) { dwell = b[3] - a[3]; st = st.slice(0, -1); }
+    }
+    const base = state.weight / 2 * 1.45;
+    const k = state.contrast / 60; // 強弱
+    if (st.length === 1) return { circles: [[st[0][0], st[0][1], base * 1.15]], quads: [] };
+    st = smoothPts(st, Math.max(1, state.smooth));
+    // 等間隔に並べ直す
+    const STEP = 7, pts = [[...st[0], 0]];
+    let acc = 0;
+    for (let i = 1; i < st.length; i++) {
+      const a = st[i - 1], b = st[i], d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (!d) continue;
+      let u = STEP - acc;
+      while (u <= d) {
+        const f = u / d;
+        pts.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f, pts[pts.length - 1][4] + STEP]);
+        u += STEP;
+      }
+      acc = d - (u - STEP);
+    }
+    const lastP = st[st.length - 1], prev = pts[pts.length - 1];
+    const tail = Math.hypot(lastP[0] - prev[0], lastP[1] - prev[1]);
+    if (tail > 0.5) pts.push([...lastP, prev[4] + tail]);
+    const n = pts.length, L = pts[n - 1][4];
+    if (L < 4) return { circles: [[pts[0][0], pts[0][1], base * 1.15]], quads: [] };
+
+    const pr = pts.map(p => p[2]);
+    const hasPressure = Math.max(...pr) - Math.min(...pr) > 0.08;
+    const hasTime = pts[n - 1][3] > 0 && pts[0][3] >= 0;
+    // 速さ（em/ms）
+    const speed = pts.map((p, i) => {
+      if (!hasTime) return 1;
+      const a = pts[Math.max(0, i - 3)], b = pts[Math.min(n - 1, i + 3)];
+      const dt = b[3] - a[3];
+      return dt > 0 ? (b[4] - a[4]) / dt : 1;
+    });
+    const f = pts.map((p, i) => {
+      let v = 1;
+      if (hasPressure) v = 0.3 + 1.1 * p[2];
+      else if (hasTime) v = Math.min(1.35, Math.max(0.45, 1.3 - 0.22 * speed[i]));
+      return 1 + (v - 1) * k;
+    });
+    // はらい か とめ か
+    let harai;
+    if (live) harai = false;
+    else if (hasTime) {
+      const from = Math.max(0, Math.floor(n * 0.75));
+      const endSpeed = speed.slice(from).reduce((a, b) => a + b, 0) / (n - from);
+      const med = [...speed].sort((a, b) => a - b)[Math.floor(n / 2)];
+      harai = dwell < 80 && endSpeed > Math.max(0.9, med * 0.9);
+    } else harai = false;
+    // 入り（打ち込み）
+    const E = Math.min(70, L * 0.25);
+    const T = Math.min(L * 0.45, 260);
+    for (let i = 0; i < n; i++) {
+      const s = pts[i][4];
+      if (s < E) f[i] *= 1 - Math.min(0.9, 0.35 * k) * (1 - s / E);
+      if (harai && s > L - T) f[i] *= 1 - Math.min(0.95, 0.94 * Math.max(0.6, k)) * Math.pow((s - (L - T)) / T, 1.3);
+      if (!harai && s > L - 30) f[i] *= 1 + 0.12 * Math.min(1, k);
+    }
+    // 太さをなめらかに
+    let r = f.map(v => Math.max(1.5, base * v));
+    for (let pass = 0; pass < 3; pass++) r = r.map((v, i) => (r[Math.max(0, i - 1)] + 2 * v + r[Math.min(n - 1, i + 1)]) / 4);
+    if (harai) r[n - 1] = Math.min(r[n - 1], 2);
+
+    const circles = pts.map((p, i) => [p[0], p[1], r[i]]);
+    const quads = [];
+    for (let i = 0; i < n - 1; i++) {
+      const p = pts[i], q = pts[i + 1], dx = q[0] - p[0], dy = q[1] - p[1], d = Math.hypot(dx, dy);
+      if (d < 0.5) continue;
+      const nx = -dy / d, ny = dx / d;
+      let poly = [[p[0] + nx * r[i], p[1] + ny * r[i]], [q[0] + nx * r[i + 1], q[1] + ny * r[i + 1]],
+                  [q[0] - nx * r[i + 1], q[1] - ny * r[i + 1]], [p[0] - nx * r[i], p[1] - ny * r[i]]];
+      if (polyArea(poly) < 0) poly.reverse();
+      quads.push(poly);
+    }
+    return { circles, quads };
+  }
+
+  // ---------- 線 → フォントのアウトライン ----------
+  // すべての輪郭を反時計回り(y上向き)にそろえて重ね、nonzero で塗る
+  function addCircle(path, cx, cy, r) {
+    const k = 0.5523 * r;
+    path.moveTo(cx + r, cy);
+    path.curveTo(cx + r, cy + k, cx + k, cy + r, cx, cy + r);
+    path.curveTo(cx - k, cy + r, cx - r, cy + k, cx - r, cy);
+    path.curveTo(cx - r, cy - k, cx - k, cy - r, cx, cy - r);
+    path.curveTo(cx + k, cy - r, cx + r, cy - k, cx + r, cy);
+    path.close();
+  }
+  function addSegment(path, p, q, r) {
+    const dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy);
+    if (L < 0.5) return;
+    const nx = -dy / L * r, ny = dx / L * r;
+    let poly = [[p[0] + nx, p[1] + ny], [q[0] + nx, q[1] + ny], [q[0] - nx, q[1] - ny], [p[0] - nx, p[1] - ny]];
+    if (polyArea(poly) < 0) poly.reverse();
+    poly.forEach((pt, i) => i ? path.lineTo(pt[0], pt[1]) : path.moveTo(pt[0], pt[1]));
+    path.close();
+  }
+  function glyphPath(ch, dx) {
+    const path = new opentype.Path(), r = state.weight / 2;
+    const R = v => Math.round(v);
+    for (const ct of state.outlines[ch] || []) {
+      ct.forEach((p, i) => i ? path.lineTo(R(p[0] + dx), p[1]) : path.moveTo(R(p[0] + dx), p[1]));
+      path.close();
+    }
+    if (state.pixels[ch]) {
+      const { g, a } = getPix(ch), cs = UPM / g;
+      if (state.dotShape === 'round') {
+        for (let i = 0; i < a.length; i++) if (a[i]) addCircle(path, R((i % g + 0.5) * cs + dx), R(ASC - (Math.floor(i / g) + 0.5) * cs), R(cs * 0.45));
+      } else {
+        for (const ct of traceToContours(a, g, true) || []) {
+          ct.forEach((p, i) => i ? path.lineTo(R(p[0] + dx), p[1]) : path.moveTo(R(p[0] + dx), p[1]));
+          path.close();
+        }
+      }
+    }
+    if (state.brush === 'fude') {
+      for (const st of state.glyphs[ch] || []) {
+        const { circles, quads } = brushShapes(st);
+        for (const q of quads) { q.forEach((p, i) => i ? path.lineTo(R(p[0] + dx), R(p[1])) : path.moveTo(R(p[0] + dx), R(p[1]))); path.close(); }
+        for (const [cx, cy, cr] of circles) addCircle(path, Math.round((cx + dx) * 10) / 10, Math.round(cy * 10) / 10, Math.round(cr * 10) / 10);
+      }
+      return path;
+    }
+    for (const st of state.glyphs[ch] || []) {
+      const pts = simplify(smoothPts(st, state.smooth), 1.5).map(p => [R(p[0] + dx), R(p[1])]);
+      for (let i = 0; i < pts.length - 1; i++) addSegment(path, pts[i], pts[i + 1], r);
+      for (const p of pts) addCircle(path, p[0], p[1], r);
+    }
+    return path;
+  }
+
+  // ---------- フォント生成 ----------
+  function buildFont() {
+    const name = ($('fontName').value.trim() || 'MyHandwriting').replace(/[^A-Za-z0-9 _-]/g, '') || 'MyHandwriting';
+    state.fontName = name; save();
+    const glyphs = [
+      new opentype.Glyph({ name: '.notdef', unicode: 0, advanceWidth: 500, path: new opentype.Path() }),
+      new opentype.Glyph({ name: 'space', unicode: 32, advanceWidth: 300, path: new opentype.Path() }),
+      new opentype.Glyph({ name: 'ideographicspace', unicode: 0x3000, advanceWidth: 1000, path: new opentype.Path() })
+    ];
+    const r = state.weight / 2;
+    for (const ch of allChars()) {
+      if (!hasGlyph(ch)) continue;
+      const cp = ch.codePointAt(0);
+      if (cp === 32 || cp === 0x3000) continue;
+      let dx = 0, adv = 1000;
+      if (isAscii(ch)) { // 英数字はプロポーショナルに
+        let minX = Infinity, maxX = -Infinity;
+        for (const st of state.glyphs[ch] || []) {
+          if (state.brush === 'fude') for (const [cx, , cr] of brushShapes(st).circles) { minX = Math.min(minX, cx - cr); maxX = Math.max(maxX, cx + cr); }
+          else for (const p of st) { minX = Math.min(minX, p[0] - r); maxX = Math.max(maxX, p[0] + r); }
+        }
+        if (state.pixels[ch]) {
+          const { g, a } = getPix(ch), cs = UPM / g;
+          for (let i = 0; i < a.length; i++) if (a[i]) { const x = i % g; minX = Math.min(minX, x * cs); maxX = Math.max(maxX, (x + 1) * cs); }
+        }
+        for (const ct of state.outlines[ch] || []) for (const p of ct) { minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]); }
+        const sb = 50;
+        dx = sb - minX;
+        adv = Math.round(maxX - minX + 2 * sb);
+      }
+      glyphs.push(new opentype.Glyph({
+        name: 'uni' + cp.toString(16).toUpperCase().padStart(4, '0'),
+        unicode: cp, advanceWidth: adv, path: glyphPath(ch, dx)
+      }));
+    }
+    return new opentype.Font({
+      familyName: name, styleName: 'Regular', unitsPerEm: UPM,
+      ascender: ASC, descender: DESC, glyphs,
+      designer: 'Handwriting Font Maker', version: '1.0'
+    });
+  }
+
+  let previewCount = 0;
+  async function updatePreview() {
+    if (typeof opentype === 'undefined') { setStatus('opentype.js を読み込めませんでした。ネットにつながっているか確認してください。', true); return; }
+    try {
+      const font = buildFont();
+      const ff = new FontFace('hwpreview' + (++previewCount), font.toArrayBuffer());
+      await ff.load(); document.fonts.add(ff);
+      $('preview').style.fontFamily = `"hwpreview${previewCount}", "Yu Gothic", sans-serif`;
+      setStatus(`プレビューを更新しました（${allChars().length} 文字）`);
+      return font;
+    } catch (e) { console.error(e); setStatus('フォントの生成に失敗しました: ' + e.message, true); }
+  }
+  const schedulePreview = (() => { let t; return () => { clearTimeout(t); t = setTimeout(() => { if (allChars().length) updatePreview(); }, 600); }; })();
+  function setStatus(msg, err) { const s = $('status'); s.textContent = msg; s.style.color = err ? 'var(--accent)' : 'var(--done)'; }
+  function setSheetStatus(msg, err) { const s = $('sheetStatus'); s.textContent = msg; s.style.color = err ? 'var(--accent)' : 'var(--done)'; }
+
+  $('previewBtn').onclick = updatePreview;
+  $('downloadBtn').onclick = async () => {
+    if (!allChars().length) { setStatus('まだ1文字も書かれていません', true); return; }
+    const font = await updatePreview(); if (!font) return;
+    const blob = new Blob([font.toArrayBuffer()], { type: 'font/otf' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = state.fontName.replace(/\s+/g, '') + '.otf';
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  };
+  $('fontName').value = state.fontName;
+
+  // ================================================================
+  // 専用用紙
+  // ================================================================
+  // 用紙は A4 @300dpi (2480x3508px) の座標で設計する
+  const SHEET = {
+    W: 2480, H: 3508,
+    markers: [[160, 160], [2320, 160], [2320, 3348], [160, 3348]], // 左上, 右上, 右下, 左下
+    markerSize: 80,
+    cols: 6, rows: 8, box: 300, colPitch: 340, rowPitch: 352, x0: 240, y0: 420, label: 44,
+    bitX: 1500, bitY: 300, bitPitch: 64, bitSize: 44, bits: 12
+  };
+  const PER_PAGE = SHEET.cols * SHEET.rows;
+  const FONT_STACK = '"Yu Gothic", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif';
+  const pageCount = si => Math.ceil([...SETS[SET_NAMES[si]]].length / PER_PAGE);
+  const pageChars = (si, p) => [...SETS[SET_NAMES[si]]].slice(p * PER_PAGE, (p + 1) * PER_PAGE);
+  const boxPos = i => [SHEET.x0 + (i % SHEET.cols) * SHEET.colPitch, SHEET.y0 + Math.floor(i / SHEET.cols) * SHEET.rowPitch + SHEET.label];
+  const checksum = (si, p) => (si * 5 + p * 3 + 1) % 4;
+  function codeBits(si, p) {
+    const c = checksum(si, p);
+    return [1, (si >> 2) & 1, (si >> 1) & 1, si & 1, (p >> 4) & 1, (p >> 3) & 1, (p >> 2) & 1, (p >> 1) & 1, p & 1, (c >> 1) & 1, c & 1, 1];
+  }
+
+  function makeSheet(si, p) {
+    const c = document.createElement('canvas'); c.width = SHEET.W; c.height = SHEET.H;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, SHEET.W, SHEET.H);
+    g.fillStyle = '#000';
+    const ms = SHEET.markerSize;
+    for (const [x, y] of SHEET.markers) g.fillRect(x - ms / 2, y - ms / 2, ms, ms);
+    codeBits(si, p).forEach((b, i) => {
+      const x = SHEET.bitX + i * SHEET.bitPitch, s = SHEET.bitSize;
+      if (b) g.fillRect(x - s / 2, SHEET.bitY - s / 2, s, s);
+    });
+    const total = pageCount(si);
+    g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+    g.font = `bold 50px ${FONT_STACK}`;
+    g.fillText(`手書きフォント用紙　${SET_NAMES[si]}　${p + 1} / ${total}`, 260, 220);
+    g.font = `30px ${FONT_STACK}`; g.fillStyle = '#444';
+    g.fillText('黒いペンで、青い枠の中に1文字ずつ書いてください。', 260, 312);
+    const chars = pageChars(si, p);
+    chars.forEach((ch, i) => {
+      const [bx, by] = boxPos(i), B = SHEET.box;
+      g.fillStyle = '#000'; g.font = `38px ${FONT_STACK}`;
+      g.fillText(ch, bx + 4, by - 8);
+      // 枠とガイドは薄い青（取り込み時に消える色）
+      g.strokeStyle = '#b4d3ee'; g.lineWidth = 3; g.setLineDash([]);
+      g.strokeRect(bx, by, B, B);
+      g.strokeStyle = '#d5e5f4'; g.lineWidth = 2;
+      const baseY = by + ASC / UPM * B;
+      g.beginPath(); g.moveTo(bx, baseY); g.lineTo(bx + B, baseY); g.stroke();
+      g.setLineDash([8, 10]);
+      g.beginPath(); g.moveTo(bx + B / 2, by); g.lineTo(bx + B / 2, by + B);
+      g.moveTo(bx, by + B / 2); g.lineTo(bx + B, by + B / 2); g.stroke();
+      g.setLineDash([]);
+    });
+    return c;
+  }
+
+  function buildSetList() {
+    const list = $('setList'); list.innerHTML = '';
+    SET_NAMES.forEach((name, si) => {
+      const n = pageCount(si);
+      const l = document.createElement('label');
+      l.innerHTML = `<input type="checkbox" value="${si}" ${n && si < 2 ? 'checked' : ''} ${n ? '' : 'disabled'}> ${name} <small>${n ? n + '枚・' + [...SETS[name]].length + '文字' : '（文字がありません）'}</small>`;
+      list.appendChild(l);
+    });
+  }
+  const selectedPages = () => [...$('setList').querySelectorAll('input:checked')]
+    .flatMap(el => { const si = +el.value; return Array.from({ length: pageCount(si) }, (_, p) => [si, p]); });
+
+  $('sheetBtn').onclick = () => { buildSetList(); $('sheetDlg').showModal(); };
+  $('sheetClose').onclick = () => $('sheetDlg').close();
+  $('printBtn').onclick = async () => {
+    const pages = selectedPages(); if (!pages.length) return;
+    const area = $('printArea'); area.innerHTML = '';
+    for (const [si, p] of pages) {
+      const img = new Image(); img.src = makeSheet(si, p).toDataURL('image/png');
+      await img.decode(); area.appendChild(img);
+    }
+    $('sheetDlg').close();
+    setTimeout(() => window.print(), 50);
+  };
+  $('pngBtn').onclick = async () => {
+    const pages = selectedPages();
+    for (const [si, p] of pages) {
+      const blob = await new Promise(r => makeSheet(si, p).toBlob(r, 'image/png'));
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+      a.download = `手書きフォント用紙_${SET_NAMES[si]}_${p + 1}.png`; a.click();
+      await new Promise(r => setTimeout(r, 300));
+    }
+  };
+
+  // ---------- 画像の読み込み ----------
+  function loadImage(file) {
+    return new Promise((res, rej) => {
+      const img = new Image();
+      img.onload = () => res(img);
+      img.onerror = () => rej(new Error('画像を開けませんでした（JPG / PNG を使ってください）'));
+      img.src = URL.createObjectURL(file);
+    });
+  }
+  // 色つきの薄いガイド線が消えるよう、R/G/B の最大値を明るさとして使う
+  function toGray(src, maxSide) {
+    const w0 = src.naturalWidth || src.width, h0 = src.naturalHeight || src.height;
+    const sc = Math.min(1, maxSide / Math.max(w0, h0));
+    const w = Math.max(1, Math.round(w0 * sc)), h = Math.max(1, Math.round(h0 * sc));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+    g.drawImage(src, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h).data, out = new Uint8Array(w * h);
+    for (let i = 0, j = 0; j < out.length; i += 4, j++) out[j] = Math.max(d[i], d[i + 1], d[i + 2]);
+    return { g: out, w, h, sc };
+  }
+
+  // 四すみの黒い四角を探す
+  function findMarkers(G) {
+    const { g, w, h } = G, W1 = w + 1;
+    const integ = new Float64Array(W1 * (h + 1));
+    for (let y = 0; y < h; y++) {
+      let row = 0;
+      for (let x = 0; x < w; x++) { row += g[y * w + x]; integ[(y + 1) * W1 + x + 1] = integ[y * W1 + x + 1] + row; }
+    }
+    const rad = Math.max(8, Math.round(Math.max(w, h) / 30));
+    const dark = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      const y0 = Math.max(0, y - rad), y1 = Math.min(h, y + rad + 1);
+      for (let x = 0; x < w; x++) {
+        const x0 = Math.max(0, x - rad), x1 = Math.min(w, x + rad + 1);
+        const sum = integ[y1 * W1 + x1] - integ[y0 * W1 + x1] - integ[y1 * W1 + x0] + integ[y0 * W1 + x0];
+        const mean = sum / ((x1 - x0) * (y1 - y0));
+        dark[y * w + x] = g[y * w + x] < mean * 0.75 && g[y * w + x] < 170 ? 1 : 0;
+      }
+    }
+    const label = new Int32Array(w * h), stack = new Int32Array(w * h);
+    const comps = [];
+    for (let i = 0; i < w * h; i++) {
+      if (!dark[i] || label[i]) continue;
+      const id = comps.length + 1;
+      let sp = 0, area = 0, sx = 0, sy = 0, minx = w, maxx = 0, miny = h, maxy = 0;
+      stack[sp++] = i; label[i] = id;
+      while (sp) {
+        const k = stack[--sp], x = k % w, y = (k / w) | 0;
+        area++; sx += x; sy += y;
+        if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+        if (x > 0 && dark[k - 1] && !label[k - 1]) { label[k - 1] = id; stack[sp++] = k - 1; }
+        if (x < w - 1 && dark[k + 1] && !label[k + 1]) { label[k + 1] = id; stack[sp++] = k + 1; }
+        if (y > 0 && dark[k - w] && !label[k - w]) { label[k - w] = id; stack[sp++] = k - w; }
+        if (y < h - 1 && dark[k + w] && !label[k + w]) { label[k + w] = id; stack[sp++] = k + w; }
+      }
+      const bw = maxx - minx + 1, bh = maxy - miny + 1;
+      comps.push({ area, cx: sx / area + 0.5, cy: sy / area + 0.5, bw, bh });
+    }
+    const maxSide = 0.12 * Math.min(w, h);
+    let cand = comps.filter(c => c.bw >= 5 && c.bh >= 5 && c.bw <= maxSide && c.bh <= maxSide
+      && c.bw / c.bh > 0.6 && c.bw / c.bh < 1.67 && c.area / (c.bw * c.bh) > 0.7);
+    if (cand.length < 4) return null;
+    // 大きい順に並べ、上位の大きさに近いものだけ残す
+    cand.sort((a, b) => b.area - a.area);
+    const ref = cand[Math.min(3, cand.length - 1)].area;
+    cand = cand.filter(c => c.area >= ref * 0.45);
+    const scores = [c => c.cx + c.cy, c => (w - c.cx) + c.cy, c => (w - c.cx) + (h - c.cy), c => c.cx + (h - c.cy)];
+    const picked = scores.map(f => cand.reduce((best, c) => (!best || f(c) < f(best)) ? c : best, null));
+    if (new Set(picked).size < 4) return null;
+    return picked.map(c => [c.cx, c.cy]);
+  }
+
+  // 4点の対応から射影変換（用紙座標 → 画像座標）を求める
+  function homography(src, dst) {
+    const A = [], b = [];
+    for (let i = 0; i < 4; i++) {
+      const [u, v] = src[i], [x, y] = dst[i];
+      A.push([u, v, 1, 0, 0, 0, -u * x, -v * x]); b.push(x);
+      A.push([0, 0, 0, u, v, 1, -u * y, -v * y]); b.push(y);
+    }
+    for (let c = 0; c < 8; c++) {
+      let piv = c;
+      for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+      [A[c], A[piv]] = [A[piv], A[c]]; [b[c], b[piv]] = [b[piv], b[c]];
+      if (Math.abs(A[c][c]) < 1e-12) return null;
+      for (let r = 0; r < 8; r++) {
+        if (r === c) continue;
+        const f = A[r][c] / A[c][c];
+        for (let k = c; k < 8; k++) A[r][k] -= f * A[c][k];
+        b[r] -= f * b[c];
+      }
+    }
+    return b.map((v, i) => v / A[i][i]);
+  }
+  const project = (H, u, v) => { const d = H[6] * u + H[7] * v + 1; return [(H[0] * u + H[1] * v + H[2]) / d, (H[3] * u + H[4] * v + H[5]) / d]; };
+  function sample(G, x, y) {
+    const { g, w, h } = G;
+    if (x < 0 || y < 0 || x > w - 1 || y > h - 1) return 255;
+    const x0 = Math.floor(x), y0 = Math.floor(y), x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1);
+    const fx = x - x0, fy = y - y0;
+    const a = g[y0 * w + x0], b = g[y0 * w + x1], c = g[y1 * w + x0], d = g[y1 * w + x1];
+    return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+  }
+  function areaMean(G, H, cx, cy, half) {
+    let s = 0, n = 0;
+    for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
+      const [x, y] = project(H, cx + i * half / 2, cy + j * half / 2); s += sample(G, x, y); n++;
+    }
+    return s / n;
+  }
+  function readCode(G, H) {
+    const paperVals = [];
+    for (let x = SHEET.bitX - 40; x <= SHEET.bitX + SHEET.bits * SHEET.bitPitch; x += 40) {
+      const [px, py] = project(H, x, 370); paperVals.push(sample(G, px, py));
+    }
+    paperVals.sort((a, b) => a - b);
+    const paper = paperVals[Math.floor(paperVals.length / 2)];
+    const bits = [];
+    for (let i = 0; i < SHEET.bits; i++) bits.push(areaMean(G, H, SHEET.bitX + i * SHEET.bitPitch, SHEET.bitY, SHEET.bitSize * 0.3) < paper * 0.6 ? 1 : 0);
+    if (!bits[0] || !bits[11]) return null;
+    const si = bits[1] * 4 + bits[2] * 2 + bits[3];
+    const p = bits[4] * 16 + bits[5] * 8 + bits[6] * 4 + bits[7] * 2 + bits[8];
+    const c = bits[9] * 2 + bits[10];
+    if (si >= SET_NAMES.length || c !== checksum(si, p)) return null;
+    return { si, p };
+  }
+
+  // 1マスを切り出して2値化
+  const CELL_N = 200;
+  function extractCell(G, H, bx, by) {
+    const N = CELL_N, B = SHEET.box, vals = new Float32Array(N * N);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const [x, y] = project(H, bx + (i + 0.5) / N * B, by + (j + 0.5) / N * B);
+      vals[j * N + i] = sample(G, x, y);
+    }
+    const sorted = Float32Array.from(vals).sort();
+    const paper = sorted[Math.floor(N * N * 0.85)];
+    if (paper < 50) return null;
+    const thr = paper * 0.62, m = Math.round(N * 0.025);
+    const bin = new Uint8Array(N * N);
+    let ink = 0;
+    for (let j = m; j < N - m; j++) for (let i = m; i < N - m; i++) if (vals[j * N + i] < thr) { bin[j * N + i] = 1; ink++; }
+    if (ink < N * N * 0.002) return null;
+    return bin;
+  }
+
+  // 太らせる(r>0) / 細らせる(r<0)。r はマスの画素数（1画素 = 5/1000 em）
+  function boldify(bin, N, r) {
+    if (!r) return bin;
+    const grow = r > 0, INF = 1e9, d = new Float32Array(N * N);
+    for (let i = 0; i < N * N; i++) d[i] = (grow ? bin[i] : !bin[i]) ? 0 : INF;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const i = y * N + x; let v = d[i];
+      if (x > 0) v = Math.min(v, d[i - 1] + 3);
+      if (y > 0) { v = Math.min(v, d[i - N] + 3); if (x > 0) v = Math.min(v, d[i - N - 1] + 4); if (x < N - 1) v = Math.min(v, d[i - N + 1] + 4); }
+      d[i] = v;
+    }
+    for (let y = N - 1; y >= 0; y--) for (let x = N - 1; x >= 0; x--) {
+      const i = y * N + x; let v = d[i];
+      if (x < N - 1) v = Math.min(v, d[i + 1] + 3);
+      if (y < N - 1) { v = Math.min(v, d[i + N] + 3); if (x < N - 1) v = Math.min(v, d[i + N + 1] + 4); if (x > 0) v = Math.min(v, d[i + N - 1] + 4); }
+      d[i] = v;
+    }
+    const lim = Math.abs(r) * 3, out = new Uint8Array(N * N);
+    for (let i = 0; i < N * N; i++) out[i] = grow ? (d[i] <= lim ? 1 : 0) : (bin[i] && d[i] > lim ? 1 : 0);
+    return out;
+  }
+  // 2値画像を短い文字列で保存する（0と1の連続数を36進数で）
+  function rleEncode(bin) {
+    const runs = []; let cur = 0, n = 0;
+    for (let i = 0; i < bin.length; i++) { if (bin[i] === cur) n++; else { runs.push(n.toString(36)); cur = bin[i]; n = 1; } }
+    runs.push(n.toString(36));
+    return runs.join(',');
+  }
+  function rleDecode(s) {
+    const out = new Uint8Array(CELL_N * CELL_N); let i = 0, v = 0;
+    for (const r of s.split(',')) { const n = parseInt(r, 36); if (v) out.fill(1, i, i + n); i += n; v ^= 1; }
+    return out;
+  }
+  const binToContours = bin => bin && traceToContours(boldify(bin, CELL_N, state.inkBold), CELL_N);
+
+  // 2値画像の輪郭をたどってポリゴンにする（外側と穴で向きが逆になる）
+  function traceToContours(bin, N, raw) {
+    const V = N + 1, ex0 = [], ey0 = [], ex1 = [], ey1 = [];
+    const out = new Map();
+    const add = (x0, y0, x1, y1) => {
+      const id = ex0.length; ex0.push(x0); ey0.push(y0); ex1.push(x1); ey1.push(y1);
+      const k = y0 * V + x0; const l = out.get(k); l ? l.push(id) : out.set(k, [id]);
+    };
+    const f = (x, y) => x >= 0 && y >= 0 && x < N && y < N && bin[y * N + x];
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      if (!bin[y * N + x]) continue;
+      if (!f(x, y - 1)) add(x, y, x + 1, y);
+      if (!f(x + 1, y)) add(x + 1, y, x + 1, y + 1);
+      if (!f(x, y + 1)) add(x + 1, y + 1, x, y + 1);
+      if (!f(x - 1, y)) add(x, y + 1, x, y);
+    }
+    const used = new Uint8Array(ex0.length), contours = [];
+    for (let s = 0; s < ex0.length; s++) {
+      if (used[s]) continue;
+      const pts = []; let e = s;
+      while (e >= 0 && !used[e]) {
+        used[e] = 1; pts.push([ex0[e], ey0[e]]);
+        const cands = (out.get(ey1[e] * V + ex1[e]) || []).filter(c => !used[c]);
+        if (!cands.length) break;
+        if (cands.length === 1) { e = cands[0]; continue; }
+        const dx = ex1[e] - ex0[e], dy = ey1[e] - ey0[e];
+        e = cands.reduce((best, c) => {
+          const cr = dx * (ey1[c] - ey0[c]) - dy * (ex1[c] - ex0[c]);
+          const cb = dx * (ey1[best] - ey0[best]) - dy * (ex1[best] - ex0[best]);
+          return cr > cb ? c : best;
+        });
+      }
+      if (pts.length < 4 || (!raw && Math.abs(polyArea(pts)) < 12)) continue;
+      // 直線上の点を間引き → 簡略化 → なめらかに
+      const corners = pts.filter((p, i) => {
+        const a = pts[(i - 1 + pts.length) % pts.length], b = pts[(i + 1) % pts.length];
+        return (p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0]) !== 0;
+      });
+      if (raw) { // ドット：角ばったまま
+        contours.push(corners.map(([x, y]) => [Math.round(x / N * UPM), Math.round(ASC - y / N * UPM)]));
+        continue;
+      }
+      let poly = simplifyClosed(corners, 0.8);
+      if (poly.length < 3) continue;
+      poly = chaikinClosed(poly, 2);
+      poly = simplifyClosed(poly, 0.25);
+      const em = poly.map(([x, y]) => [Math.round(x / N * UPM), Math.round(ASC - y / N * UPM)]);
+      contours.push(em);
+    }
+    return contours.length ? contours : null;
+  }
+
+  async function analyzeImage(src) {
+    const full = toGray(src, 3200), small = toGray(src, 1000);
+    const mk = findMarkers(small);
+    if (!mk) return { error: '四すみの黒い四角が見つかりませんでした。用紙全体が写るように撮ってください。' };
+    const corners = mk.map(([x, y]) => [x / small.sc * full.sc, y / small.sc * full.sc]);
+    let H = null, code = null;
+    for (let k = 0; k < 4; k++) { // 向き（上下逆・横向き）を順に試す
+      const h = homography(SHEET.markers, SHEET.markers.map((_, i) => corners[(i + k) % 4]));
+      if (!h) continue;
+      const c = readCode(full, h);
+      if (c) { H = h; code = c; break; }
+      if (k === 0) H = h;
+    }
+    if (!H) return { error: '用紙の形を読み取れませんでした。' };
+    const cells = [];
+    for (let i = 0; i < PER_PAGE; i++) { const [bx, by] = boxPos(i); cells.push(extractCell(full, H, bx, by)); }
+    return { code, cells };
+  }
+
+  // ---------- 取り込み画面 ----------
+  let pending = [];
+  $('scanBtn').onclick = () => $('scanFile').click();
+  $('scanFile').onchange = async e => {
+    const files = [...e.target.files]; e.target.value = '';
+    if (!files.length) return;
+    pending = [];
+    setSheetStatus('読み取り中…');
+    for (const [n, file] of files.entries()) {
+      setSheetStatus(`読み取り中… (${n + 1} / ${files.length})`);
+      await new Promise(r => setTimeout(r, 20));
+      try {
+        const img = await loadImage(file);
+        const res = await analyzeImage(img);
+        URL.revokeObjectURL(img.src);
+        if (res.cells) res.contours = res.cells.map(binToContours);
+        pending.push({ name: file.name, ...res, si: res.code ? res.code.si : 0, p: res.code ? res.code.p : 0 });
+      } catch (err) { console.error(err); pending.push({ name: file.name, error: err.message }); }
+    }
+    setSheetStatus('');
+    renderImport();
+    $('importDlg').showModal();
+  };
+
+  function renderImport() {
+    const body = $('importBody'); body.innerHTML = '';
+    pending.forEach((it, idx) => {
+      const box = document.createElement('div'); box.className = 'imp';
+      const head = document.createElement('div'); head.className = 'head';
+      head.innerHTML = `<b>${escapeHtml(it.name)}</b>`;
+      box.appendChild(head);
+      if (it.error) {
+        const er = document.createElement('div'); er.className = 'err'; er.textContent = it.error;
+        box.appendChild(er); body.appendChild(box); return;
+      }
+      const sel = document.createElement('select');
+      SET_NAMES.forEach((name, si) => {
+        for (let p = 0; p < pageCount(si); p++) {
+          const o = document.createElement('option'); o.value = si + ',' + p;
+          o.textContent = `${name} ${p + 1}/${pageCount(si)}`;
+          if (si === it.si && p === it.p) o.selected = true;
+          sel.appendChild(o);
+        }
+      });
+      sel.onchange = () => { [it.si, it.p] = sel.value.split(',').map(Number); renderImport(); };
+      head.append(sel);
+      const info = document.createElement('span'); info.style.cssText = 'font-size:12px;color:var(--sub)';
+      const found = it.contours.filter(Boolean).length;
+      info.textContent = (it.code ? '' : '（用紙の種類を読み取れませんでした。正しいものを選んでください）') + `${found} 文字見つかりました`;
+      if (!it.code) info.style.color = 'var(--accent)';
+      head.append(info);
+      const grid = document.createElement('div'); grid.className = 'impGrid';
+      const chars = pageChars(it.si, it.p);
+      chars.forEach((ch, i) => {
+        const cell = document.createElement('div'); cell.className = 'impCell';
+        const ct = it.contours[i];
+        if (ct) {
+          const c = document.createElement('canvas'); c.width = c.height = 108;
+          drawOutlines(c.getContext('2d'), ct, 108, '#2b2723');
+          cell.appendChild(c);
+          if (hasGlyph(ch)) cell.classList.add('over');
+        } else cell.classList.add('empty');
+        const s = document.createElement('span'); s.textContent = ch; cell.appendChild(s);
+        grid.appendChild(cell);
+      });
+      box.appendChild(grid); body.appendChild(box);
+    });
+    $('importApply').disabled = !pending.some(it => !it.error && it.contours.some(Boolean));
+  }
+  const escapeHtml = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  $('importCancel').onclick = () => { pending = []; $('importDlg').close(); };
+  $('importApply').onclick = () => {
+    let n = 0;
+    for (const it of pending) {
+      if (it.error) continue;
+      pageChars(it.si, it.p).forEach((ch, i) => {
+        if (!it.contours[i]) return;
+        state.outlines[ch] = it.contours[i]; state.bitmaps[ch] = rleEncode(it.cells[i]);
+        delete state.glyphs[ch]; delete state.pixels[ch]; n++;
+      });
+    }
+    pending = []; $('importDlg').close();
+    save(); buildGrid(); renderPad(); updateInfo();
+    setSheetStatus(`${n} 文字を取り込みました`);
+    updatePreview();
+  };
+
+  // ---------- 保存・読み込み ----------
+  $('exportBtn').onclick = () => {
+    const blob = new Blob([JSON.stringify(state)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = (state.fontName || 'handwriting') + '-data.json'; a.click();
+  };
+  $('importBtn').onclick = () => $('importFile').click();
+  $('importFile').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const d = JSON.parse(await f.text());
+      if (!d.glyphs) throw new Error('形式が違います');
+      state = Object.assign(DEFAULTS(), d);
+      save(); location.reload();
+    } catch (err) { setStatus('読み込みに失敗しました: ' + err.message, true); }
+  };
+  $('resetBtn').onclick = () => {
+    if (!confirm('書いた文字をすべて消します。よろしいですか？（元に戻せません）')) return;
+    state.glyphs = {}; state.outlines = {}; state.bitmaps = {}; state.pixels = {}; undoStack.length = 0; save(); buildGrid(); renderPad(); updateInfo();
+  };
+
+  // 動作確認用
+  window.hwFont = { makeSheet, analyzeImage, SET_NAMES, boldify, traceToContours };
+
+  // ---------- 起動 ----------
+  buildTabs(); buildGrid(); resizePad(); select('あ');
+  new ResizeObserver(resizePad).observe($('padWrap'));
+  if (allChars().length) updatePreview();
+})();
+</script>
+</body>
+</html>
